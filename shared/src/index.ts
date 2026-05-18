@@ -12,6 +12,9 @@ export interface LearningArtifact {
   id: string;
   sourceText: string;
   restoredText?: string | null;
+  sourceApp?: string | null;
+  externalId?: string;
+  metadata?: CaptureRecordMetadata;
 
   // Optional: helps UIs categorize artifacts without heuristics.
   sourceLanguage?: 'chinese' | 'english' | 'mixed' | 'unknown';
@@ -36,10 +39,25 @@ export interface LearningArtifact {
   status?: CaptureStatus;
 }
 
+export interface TranscriptMetadata {
+  summary: string | null;
+  timestamp: string | null;
+  durationSeconds: number | null;
+  words: number | null;
+}
+
+export interface CaptureRecordMetadata {
+  transcript?: TranscriptMetadata;
+}
+
 export interface CaptureRecord {
   id: string;
   sourceText: string;
   restoredText: string | null;
+
+  // Stable upstream identity for idempotent imports.
+  externalId?: string;
+  metadata?: CaptureRecordMetadata;
 
   // Main English line for legacy story + UI.
   englishText: string;

@@ -8,6 +8,16 @@ export interface LearningArtifact {
 
   sourceText: string;
   restoredText?: string | null;
+  sourceApp?: string | null;
+  externalId?: string;
+  metadata?: {
+    transcript?: {
+      summary: string | null;
+      timestamp: string | null;
+      durationSeconds: number | null;
+      words: number | null;
+    };
+  };
   suggestion: string;
   explanation: string;
 

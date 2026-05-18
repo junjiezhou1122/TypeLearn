@@ -25,6 +25,8 @@ import {
   translateToEnglish,
 } from './translator.js';
 import type { PersistedState } from './types.js';
+import type { TranscriptSourceItem } from './sources/autoglm.js';
+import { autoGlmDictationSourceId, listAutoGlmDictations } from './sources/autoglm.js';
 
 const maxRetries = 10;
 
@@ -65,6 +67,17 @@ type Assignment = {
   candidates?: ChoiceCandidate[];
   reason?: string;
 };
+
+export interface TranscriptImportSkippedItem {
+  id: string;
+  reason: 'duplicate' | 'empty';
+}
+
+export interface TranscriptImportResult {
+  sourceId: typeof autoGlmDictationSourceId;
+  imported: CaptureRecord[];
+  skipped: TranscriptImportSkippedItem[];
+}
 
 export class LearningStore {
   #state: PersistedState = {
@@ -297,6 +310,65 @@ export class LearningStore {
     return settings;
   }
 
+  async importAutoGlmDictations(path?: string): Promise<TranscriptImportResult> {
+    const items = await listAutoGlmDictations(path);
+    return this.importTranscriptItems(items);
+  }
+
+  async importTranscriptItems(items: TranscriptSourceItem[]): Promise<TranscriptImportResult> {
+    const imported: CaptureRecord[] = [];
+    const skipped: TranscriptImportSkippedItem[] = [];
+    const importedRecordIds: string[] = [];
+
+    for (const item of items) {
+      const sourceText = cleanTranscriptInput(item.text);
+      if (!sourceText) {
+        skipped.push({ id: item.id, reason: 'empty' });
+        continue;
+      }
+
+      if (this.#state.records.some((record) => record.externalId === item.id)) {
+        skipped.push({ id: item.id, reason: 'duplicate' });
+        continue;
+      }
+
+      const record: CaptureRecord = {
+        id: crypto.randomUUID(),
+        externalId: item.id,
+        sourceText,
+        restoredText: null,
+        englishText: 'Processing…',
+        sourceLanguage: detectLanguage(sourceText),
+        sourceApp: item.sourceId,
+        createdAt: parseTranscriptCreatedAt(item.metadata.timestamp) ?? new Date().toISOString(),
+        status: 'pending',
+        retryCount: 0,
+        lastError: null,
+        pipelineStage: 'committed',
+        metadata: {
+          transcript: item.metadata,
+        },
+      };
+
+      this.#state.records.unshift(record);
+      imported.push(record);
+      importedRecordIds.push(record.id);
+    }
+
+    if (imported.length > 0) {
+      await saveState(this.#state);
+      for (const id of importedRecordIds) {
+        this.enqueue(id);
+      }
+    }
+
+    return {
+      sourceId: autoGlmDictationSourceId,
+      imported,
+      skipped,
+    };
+  }
+
   // Fragment ingest (backward compatible API).
   async addRecord(sourceText: string, sourceApp: string | null, _settingsOverride?: ProviderSettings): Promise<CaptureRecord> {
     const cleaned = cleanCaptureInput(sourceText);
@@ -418,6 +490,9 @@ export class LearningStore {
         id: record.id,
         sourceText: record.sourceText,
         restoredText: record.restoredText ?? null,
+        sourceApp: record.sourceApp,
+        externalId: record.externalId,
+        metadata: record.metadata,
         sourceLanguage: record.sourceLanguage,
         suggestion: record.status === 'failed' ? 'Waiting for network…' : 'Processing…',
         explanation:
@@ -444,6 +519,9 @@ export class LearningStore {
       id: record.id,
       sourceText: record.sourceText,
       restoredText: record.restoredText ?? null,
+      sourceApp: record.sourceApp,
+      externalId: record.externalId,
+      metadata: record.metadata,
       sourceLanguage: record.sourceLanguage,
       createdAt: record.createdAt,
       status: record.status,
@@ -975,6 +1053,22 @@ function cleanCaptureInput(sourceText: string): string | null {
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
   if (shouldDropShort(cleaned)) return null;
   return cleaned;
+}
+
+function cleanTranscriptInput(sourceText: string): string | null {
+  const cleaned = sourceText.trim().replace(/\s+/g, ' ').trim();
+  return cleaned || null;
+}
+
+function parseTranscriptCreatedAt(timestamp: string | null): string | null {
+  if (!timestamp) return null;
+
+  const parsed = Date.parse(timestamp);
+  if (Number.isFinite(parsed)) {
+    return new Date(parsed).toISOString();
+  }
+
+  return null;
 }
 
 function hardNormalize(sourceText: string): string | null {
