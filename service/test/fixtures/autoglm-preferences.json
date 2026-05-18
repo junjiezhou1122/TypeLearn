@@ -1,0 +1,3 @@
+{
+  "flow_usage_history_v1": "[{\"kind\":\"dictation\",\"fullText\":\"帮我总结一下今天的会议。\",\"summary\":\"会议总结\",\"timestamp\":\"2026-05-01 09:30:00\",\"durationSeconds\":6,\"words\":10},{\"kind\":\"dictationFailure\",\"fullText\":\"should not import\"}]"
+}
