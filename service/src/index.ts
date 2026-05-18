@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { HealthStatus, ProviderSettings } from '../../shared/src/index';
 import { getSupportedProviderModes } from './provider.js';
 import { LearningStore } from './store.js';
+import { parseAutoGlmDictationHistory } from './sources/autoglm.js';
 import { restoreChineseFromRomanized } from './translator.js';
 
 const port = Number.parseInt(process.env.PORT ?? '43010', 10);
@@ -87,6 +88,37 @@ const server = createServer((request, response) => {
     const day = requestUrl.searchParams.get('day') ?? new Date().toISOString().slice(0, 10);
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ item: store.getDayDigest(day) }));
+    return;
+  }
+
+  if (request.method === 'POST' && requestUrl.pathname === '/imports/autoglm/dictations') {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      void (async () => {
+        try {
+          const raw = Buffer.concat(chunks).toString('utf8').trim();
+          const body = raw ? JSON.parse(raw) as { path?: string; items?: unknown } : {};
+          const result = body.items === undefined
+            ? await store.importAutoGlmDictations(body.path)
+            : await store.importTranscriptItems(parseAutoGlmDictationHistory(body.items));
+
+          response.writeHead(201, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({
+            sourceId: result.sourceId,
+            importedCount: result.imported.length,
+            skippedCount: result.skipped.length,
+            imported: result.imported,
+            skipped: result.skipped,
+          }));
+        } catch {
+          if (!response.headersSent) {
+            response.writeHead(500, { 'content-type': 'application/json' });
+            response.end(JSON.stringify({ error: 'internal server error' }));
+          }
+        }
+      })();
+    });
     return;
   }
 
