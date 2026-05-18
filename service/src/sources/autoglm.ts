@@ -124,13 +124,16 @@ function parseJsonString(value: unknown): unknown {
 }
 
 function normalizeTimestamp(value: unknown): string | null {
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? value.toISOString() : null;
+  }
   if (typeof value === 'string') {
     const trimmed = value.trim();
     return trimmed ? trimmed : null;
   }
   if (typeof value === 'number' && Number.isFinite(value)) {
-    return new Date(value).toISOString();
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
   }
   return null;
 }
